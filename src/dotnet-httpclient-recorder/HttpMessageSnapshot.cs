@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 
 namespace HttpClientRecorder;
@@ -95,6 +96,52 @@ public static class HttpMessageSnapshot
         }
 
         return new RecordedResponse((int)response.StatusCode, headers, body);
+    }
+
+    /// <summary>
+    /// Rebuilds an <see cref="HttpResponseMessage"/> from <paramref name="recorded"/> so it can be returned to the caller in replay mode.
+    /// </summary>
+    /// <remarks>
+    /// The body is replayed as text. The recorded <c>Content-Length</c> header is skipped because the content computes it.
+    /// Each recorded header goes to the response headers when they accept it, otherwise to the content headers.
+    /// </remarks>
+    /// <param name="recorded">The recorded response to replay.</param>
+    /// <param name="request">The request that produced the response; assigned to <see cref="HttpResponseMessage.RequestMessage"/>.</param>
+    /// <returns>A new response message carrying the recorded status, headers and body.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="recorded"/> or <paramref name="request"/> is <c>null</c>.</exception>
+    public static HttpResponseMessage ToResponseMessage(RecordedResponse recorded, HttpRequestMessage request)
+    {
+        ArgumentNullException.ThrowIfNull(recorded);
+        ArgumentNullException.ThrowIfNull(request);
+
+        var response = new HttpResponseMessage((HttpStatusCode)recorded.StatusCode)
+        {
+            RequestMessage = request,
+            Content = new StringContent(recorded.Body ?? string.Empty),
+        };
+
+        // StringContent adds its own Content-Type; the recorded headers are the source of truth.
+        response.Content.Headers.ContentType = null;
+
+        if (Enum.IsDefined(typeof(HttpStatusCode), recorded.StatusCode))
+        {
+            response.ReasonPhrase = ((HttpStatusCode)recorded.StatusCode).ToString();
+        }
+
+        foreach (var (name, values) in recorded.Headers)
+        {
+            if (string.Equals(name, "Content-Length", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (!response.Headers.TryAddWithoutValidation(name, values))
+            {
+                response.Content.Headers.TryAddWithoutValidation(name, values);
+            }
+        }
+
+        return response;
     }
 
     private static void CopyHeaders(
