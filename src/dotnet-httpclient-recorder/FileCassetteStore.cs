@@ -53,8 +53,9 @@ public sealed class FileCassetteStore : ICassetteStore
 
         Directory.CreateDirectory(_directory);
 
+        var fileName = CassetteNameSanitizer.ToFileName(cassette.Name);
         var target = GetPath(cassette.Name);
-        var temp = Path.Combine(_directory, $"{cassette.Name}.{Guid.NewGuid():N}.tmp");
+        var temp = Path.Combine(_directory, $"{fileName}.{Guid.NewGuid():N}.tmp");
 
         var file = new CassetteFile
         {
@@ -83,7 +84,7 @@ public sealed class FileCassetteStore : ICassetteStore
 
     private string GetPath(string name)
     {
-        return Path.Combine(_directory, name + ".json");
+        return Path.Combine(_directory, CassetteNameSanitizer.ToFileName(name) + ".json");
     }
 
     /// <summary>

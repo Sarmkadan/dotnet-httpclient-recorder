@@ -92,6 +92,20 @@ public class FileCassetteStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveAsync_NameWithSlashAndSpaces_WritesSanitizedFileAndKeepsOriginalName()
+    {
+        var store = new FileCassetteStore(_directory);
+        const string name = "MyTests/GetUser(id: 5)";
+
+        await store.SaveAsync(new Cassette(name, [Interaction("https://api.example.com/a")]));
+        var loaded = await store.LoadAsync(name);
+
+        Assert.Equal(["MyTests_GetUser(id:_5).json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
+        Assert.Equal(name, loaded.Name);
+        Assert.Single(loaded.Interactions);
+    }
+
+    [Fact]
     public async Task SaveAsync_ExistingCassette_OverwritesAndLeavesNoTempFiles()
     {
         var store = new FileCassetteStore(_directory);
