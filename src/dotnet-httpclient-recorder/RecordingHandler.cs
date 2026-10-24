@@ -224,13 +224,27 @@ public sealed class RecordingHandler : DelegatingHandler
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            _cassette ??= await _store.LoadAsync(_cassetteName, cancellationToken).ConfigureAwait(false);
+            _cassette ??= ApplyConsumption(await _store.LoadAsync(_cassetteName, cancellationToken).ConfigureAwait(false));
             return _cassette;
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Applies <see cref="RecorderOptions.ConsumeInteractions"/> to a loaded cassette. Stores create cassettes
+    /// without knowing the options, so a <see cref="Cassette"/> is rebuilt here with consumption enabled.
+    /// </summary>
+    private ICassette ApplyConsumption(ICassette loaded)
+    {
+        if (!_options.ConsumeInteractions || loaded is not Cassette cassette)
+        {
+            return loaded;
+        }
+
+        return new Cassette(cassette.Name, cassette.Interactions, consumeInteractions: true);
     }
 
     /// <summary>
