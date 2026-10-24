@@ -91,4 +91,54 @@ public class CassetteMissExceptionTests
         Assert.DoesNotContain("same path", exception.Message);
         Assert.DoesNotContain("https://api.example.com/other", exception.Message);
     }
+
+    [Fact]
+    public void Constructor_SetsRequestProperty()
+    {
+        var request = new RecordedRequest("GET", "https://api.example.com/a", new Dictionary<string, string[]>(), null);
+
+        var exception = new CassetteMissException(request);
+
+        Assert.Same(request, exception.Request);
+    }
+
+    [Fact]
+    public void Message_ContainsMethodAndUri()
+    {
+        var request = new RecordedRequest("POST", "https://api.example.com/orders", new Dictionary<string, string[]>(), null);
+
+        var exception = new CassetteMissException(request);
+
+        Assert.Contains("POST", exception.Message);
+        Assert.Contains("https://api.example.com/orders", exception.Message);
+    }
+
+    [Fact]
+    public void Exception_IsSealedAndDerivesFromException()
+    {
+        Assert.True(typeof(CassetteMissException).IsSealed);
+        Assert.True(typeof(CassetteMissException).IsSubclassOf(typeof(Exception)));
+    }
+
+    [Fact]
+    public void Constructor_NullRequest_ThrowsArgumentNullException()
+    {
+        Assert.Throws<ArgumentNullException>(() => new CassetteMissException(null!));
+    }
+
+    [Fact]
+    public void Message_WithCandidates_ListsNearMisses()
+    {
+        var candidates = new[]
+        {
+            Interaction("GET", "https://api.example.com/orders?status=open"),
+            Interaction("GET", "https://api.example.com/invoices?status=open"),
+        };
+        var request = new RecordedRequest("GET", "https://api.example.com/orders?status=closed", new Dictionary<string, string[]>(), null);
+
+        var exception = new CassetteMissException(request, "Cassette_One", candidates);
+
+        Assert.Contains("https://api.example.com/orders?status=open", exception.Message);
+        Assert.DoesNotContain("https://api.example.com/invoices", exception.Message);
+    }
 }

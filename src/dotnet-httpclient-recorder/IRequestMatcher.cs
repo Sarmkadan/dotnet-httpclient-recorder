@@ -27,7 +27,7 @@ public sealed class CassetteMissException : Exception
     /// </summary>
     /// <param name="request">The request that had no match.</param>
     public CassetteMissException(RecordedRequest request)
-        : base($"No recorded interaction matches {request.Method} {request.Uri}.")
+        : base(Describe(request))
     {
         Request = request;
         Candidates = Array.Empty<RecordedInteraction>();
@@ -65,11 +65,19 @@ public sealed class CassetteMissException : Exception
     /// </summary>
     public IReadOnlyList<RecordedInteraction> Candidates { get; }
 
+    private static string Describe(RecordedRequest request)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        return $"No recorded interaction matches {request.Method} {request.Uri}.";
+    }
+
     private static string BuildMessage(
         RecordedRequest request,
         string cassetteName,
         IReadOnlyList<RecordedInteraction> candidates)
     {
+        ArgumentNullException.ThrowIfNull(request);
+
         var builder = new StringBuilder();
         builder.Append("No recorded interaction matches ").Append(request.Method).Append(' ').Append(request.Uri).Append('.');
         builder.AppendLine().Append("Cassette: ").Append(cassetteName);
