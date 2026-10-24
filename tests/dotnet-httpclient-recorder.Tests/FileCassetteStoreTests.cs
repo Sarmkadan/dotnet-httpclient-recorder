@@ -1,3 +1,4 @@
+using System.Text.Json;
 using HttpClientRecorder;
 
 namespace HttpClientRecorder.Tests;
@@ -41,7 +42,25 @@ public class FileCassetteStoreTests : IDisposable
     public async Task SaveAsync_ThenLoadAsync_RoundTripsInteractions()
     {
         var store = new FileCassetteStore(_directory);
-        var original = new Cassette("FetchesUser", [Interaction("https://api.example.com/a", "{}"), Interaction("https://api.example.com/b")]);
+        var recordedAt = new DateTimeOffset(2026, 10, 24, 12, 30, 45, 123, TimeSpan.Zero);
+        var original = new Cassette("FetchesUser",
+        [
+            new RecordedInteraction(
+                new RecordedRequest(
+                    "POST",
+                    "https://api.example.com/users",
+                    new Dictionary<string, string[]> { ["Accept"] = ["application/json", "text/plain"] },
+                    "{\"name\":\"Ada\"}"),
+                new RecordedResponse(
+                    201,
+                    new Dictionary<string, string[]> { ["Set-Cookie"] = ["a=1", "b=2"], ["Content-Type"] = ["application/json"] },
+                    "{\"id\":7}"),
+                recordedAt),
+            new RecordedInteraction(
+                new RecordedRequest("GET", "https://api.example.com/users/7", new Dictionary<string, string[]>(), null),
+                new RecordedResponse(201, new Dictionary<string, string[]>(), null),
+                recordedAt.AddMilliseconds(456)),
+        ]);
 
         await store.SaveAsync(original);
         var loaded = await store.LoadAsync("FetchesUser");
@@ -117,5 +136,64 @@ public class FileCassetteStoreTests : IDisposable
         var single = Assert.Single(loaded.Interactions);
         Assert.Equal("https://api.example.com/new", single.Request.Uri);
         Assert.Equal(["Twice.json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task LoadAsync_MissingFile_ReturnsEmptyCassetteWithName()
+    {
+        var store = new FileCassetteStore(_directory);
+
+        var cassette = await store.LoadAsync("NeverRecorded");
+
+        Assert.Equal("NeverRecorded", cassette.Name);
+        Assert.Empty(cassette.Interactions);
+    }
+
+    [Fact]
+    public async Task SaveAsync_CreatesDirectoryIfMissing()
+    {
+        var directory = Path.Combine(_directory, "nested", "cassettes");
+        var store = new FileCassetteStore(directory);
+        Assert.False(Directory.Exists(directory));
+
+        await store.SaveAsync(new Cassette("Created", [Interaction("https://api.example.com/a")]));
+
+        Assert.True(Directory.Exists(directory));
+        Assert.True(File.Exists(Path.Combine(directory, "Created.json")));
+    }
+
+    [Fact]
+    public async Task SaveAsync_OverwritesExistingFile()
+    {
+        var store = new FileCassetteStore(_directory);
+        await store.SaveAsync(new Cassette("Shrinks", [Interaction("https://api.example.com/a"), Interaction("https://api.example.com/b")]));
+
+        await store.SaveAsync(new Cassette("Shrinks", [Interaction("https://api.example.com/c")]));
+
+        var loaded = await store.LoadAsync("Shrinks");
+        Assert.Single(loaded.Interactions);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ProducesIndentedCamelCaseJson()
+    {
+        var store = new FileCassetteStore(_directory);
+        await store.SaveAsync(new Cassette("Pretty", [Interaction("https://api.example.com/a")]));
+
+        var json = await File.ReadAllTextAsync(Path.Combine(_directory, "Pretty.json"));
+
+        Assert.Contains("\"interactions\"", json);
+        Assert.Contains("\n", json);
+        Assert.Contains("\n  \"version\"", json);
+    }
+
+    [Fact]
+    public async Task LoadAsync_CorruptJson_ThrowsJsonException()
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(Path.Combine(_directory, "Corrupt.json"), "{ not json");
+        var store = new FileCassetteStore(_directory);
+
+        await Assert.ThrowsAsync<JsonException>(() => store.LoadAsync("Corrupt"));
     }
 }
