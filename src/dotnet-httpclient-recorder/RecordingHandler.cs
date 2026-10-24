@@ -30,7 +30,7 @@ public sealed class RecordingHandler : DelegatingHandler
     /// <param name="cassetteName">Name of the cassette to record to / replay from.</param>
     /// <param name="options">Recorder options. Defaults are used when <c>null</c>.</param>
     public RecordingHandler(string cassetteName, RecorderOptions? options = null)
-        : this(cassetteName, options ?? new RecorderOptions(), store: null)
+        : this(cassetteName, options ?? new RecorderOptions(), DefaultStore(options))
     {
     }
 
@@ -39,15 +39,23 @@ public sealed class RecordingHandler : DelegatingHandler
     /// </summary>
     /// <param name="cassetteName">Name of the cassette to record to / replay from.</param>
     /// <param name="options">Recorder options.</param>
-    /// <param name="store">Cassette persistence backend. Defaults to a <see cref="FileCassetteStore"/> in <see cref="RecorderOptions.CassetteDirectory"/> when <c>null</c>.</param>
-    public RecordingHandler(string cassetteName, RecorderOptions options, ICassetteStore? store)
+    /// <param name="store">Cassette persistence backend. Must not be <c>null</c>.</param>
+    /// <exception cref="ArgumentException"><paramref name="cassetteName"/> is <c>null</c>, empty or whitespace.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="store"/> is <c>null</c>.</exception>
+    public RecordingHandler(string cassetteName, RecorderOptions options, ICassetteStore store)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cassetteName);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(store);
+
         _cassetteName = cassetteName;
-        _options = options ?? throw new ArgumentNullException(nameof(options));
-        _store = store ?? new FileCassetteStore(_options.CassetteDirectory);
+        _options = options;
+        _store = store;
         _matcher = _options.Matcher ?? new DefaultRequestMatcher(_options);
     }
+
+    private static ICassetteStore DefaultStore(RecorderOptions? options) =>
+        new FileCassetteStore((options ?? new RecorderOptions()).CassetteDirectory);
 
     /// <summary>
     /// The cassette name this handler operates on.
@@ -90,6 +98,14 @@ public sealed class RecordingHandler : DelegatingHandler
         HttpRequestMessage request,
         CancellationToken cancellationToken)
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(request);
+
+        if (request.RequestUri is null || !request.RequestUri.IsAbsoluteUri)
+        {
+            throw new InvalidOperationException("RequestUri must be absolute");
+        }
+
         switch (_options.Mode)
         {
             case RecordMode.Passthrough:
