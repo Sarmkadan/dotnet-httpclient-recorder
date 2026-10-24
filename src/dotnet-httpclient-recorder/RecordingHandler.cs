@@ -21,6 +21,7 @@ public sealed class RecordingHandler : DelegatingHandler
     private readonly IRequestMatcher _matcher;
     private readonly SemaphoreSlim _gate = new(1, 1);
     private ICassette? _cassette;
+    private bool _recordReset;
 
     /// <summary>
     /// Creates a handler backed by the default file-system cassette store.
@@ -96,11 +97,93 @@ public sealed class RecordingHandler : DelegatingHandler
             }
 
             case RecordMode.Once:
+            {
+                var snapshot = await HttpMessageSnapshot
+                    .FromRequestAsync(request, _options, cancellationToken)
+                    .ConfigureAwait(false);
+
+                var cassette = await GetCassetteAsync(cancellationToken).ConfigureAwait(false);
+
+                RecordedInteraction? found;
+                await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                try
+                {
+                    found = cassette.Find(snapshot, _matcher);
+                }
+                finally
+                {
+                    _gate.Release();
+                }
+
+                if (found is not null)
+                {
+                    return HttpMessageSnapshot.ToResponseMessage(found.Response, request);
+                }
+
+                return await RecordAsync(request, snapshot, cassette, cancellationToken).ConfigureAwait(false);
+            }
+
             case RecordMode.Record:
-                throw new NotImplementedException();
+            {
+                var snapshot = await HttpMessageSnapshot
+                    .FromRequestAsync(request, _options, cancellationToken)
+                    .ConfigureAwait(false);
+
+                var cassette = await GetFreshCassetteAsync(cancellationToken).ConfigureAwait(false);
+
+                return await RecordAsync(request, snapshot, cassette, cancellationToken).ConfigureAwait(false);
+            }
 
             default:
                 throw new ArgumentOutOfRangeException(nameof(_options.Mode), _options.Mode, "Unknown record mode.");
+        }
+    }
+
+    private async Task<HttpResponseMessage> RecordAsync(
+        HttpRequestMessage request,
+        RecordedRequest snapshot,
+        ICassette cassette,
+        CancellationToken cancellationToken)
+    {
+        // The network call runs outside the gate so concurrent sends are not serialized on I/O.
+        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var recorded = await HttpMessageSnapshot
+            .FromResponseAsync(response, _options, cancellationToken)
+            .ConfigureAwait(false);
+
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            cassette.Add(new RecordedInteraction(snapshot, recorded, DateTimeOffset.UtcNow));
+        }
+        finally
+        {
+            _gate.Release();
+        }
+
+        return response;
+    }
+
+    /// <summary>
+    /// Returns the cassette for <see cref="RecordMode.Record"/>. On the first call it is replaced with an empty
+    /// cassette, so previously loaded interactions are discarded and the cassette is overwritten on flush.
+    /// </summary>
+    private async Task<ICassette> GetFreshCassetteAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!_recordReset)
+            {
+                _cassette = new Cassette(_cassetteName);
+                _recordReset = true;
+            }
+
+            return _cassette!;
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 
