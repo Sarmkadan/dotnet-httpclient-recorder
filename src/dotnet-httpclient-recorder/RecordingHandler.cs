@@ -42,10 +42,12 @@ public sealed class RecordingHandler : DelegatingHandler
     /// <param name="store">Cassette persistence backend. Must not be <c>null</c>.</param>
     /// <exception cref="ArgumentException"><paramref name="cassetteName"/> is <c>null</c>, empty or whitespace.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> or <paramref name="store"/> is <c>null</c>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="options"/> fails <see cref="RecorderOptionsValidator.Validate"/>.</exception>
     public RecordingHandler(string cassetteName, RecorderOptions options, ICassetteStore store)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(cassetteName);
         ArgumentNullException.ThrowIfNull(options);
+        RecorderOptionsValidator.Validate(options);
         ArgumentNullException.ThrowIfNull(store);
 
         _cassetteName = cassetteName;
