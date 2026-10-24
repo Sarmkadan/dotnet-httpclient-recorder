@@ -54,6 +54,9 @@ public sealed class CompositeRequestMatcher : IRequestMatcher
     /// <inheritdoc />
     public bool Matches(RecordedRequest live, RecordedRequest recorded)
     {
+        ArgumentNullException.ThrowIfNull(live);
+        ArgumentNullException.ThrowIfNull(recorded);
+
         foreach (var matcher in _matchers)
         {
             if (!matcher.Matches(live, recorded))

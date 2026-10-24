@@ -19,7 +19,7 @@ public sealed class Cassette : ICassette
     /// </param>
     public Cassette(string name, IEnumerable<RecordedInteraction>? interactions = null, bool consumeInteractions = false)
     {
-        ArgumentNullException.ThrowIfNull(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
 
         Name = name;
         _interactions = interactions is null

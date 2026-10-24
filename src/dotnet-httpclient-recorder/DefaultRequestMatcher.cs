@@ -26,6 +26,9 @@ public sealed class DefaultRequestMatcher : IRequestMatcher
     /// <inheritdoc />
     public bool Matches(RecordedRequest live, RecordedRequest recorded)
     {
+        ArgumentNullException.ThrowIfNull(live);
+        ArgumentNullException.ThrowIfNull(recorded);
+
         if (!string.Equals(live.Method, recorded.Method, StringComparison.OrdinalIgnoreCase))
         {
             return false;

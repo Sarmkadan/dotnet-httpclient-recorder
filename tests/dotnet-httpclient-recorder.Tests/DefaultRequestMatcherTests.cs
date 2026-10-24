@@ -33,6 +33,26 @@ public class DefaultRequestMatcherTests
     }
 
     [Fact]
+    public void Matches_NullLive_ThrowsArgumentNullException()
+    {
+        var matcher = Matcher();
+
+        var ex = Assert.Throws<ArgumentNullException>("live", () => matcher.Matches(null!, Req("GET", Url)));
+
+        Assert.Equal("live", ex.ParamName);
+    }
+
+    [Fact]
+    public void Matches_NullRecorded_ThrowsArgumentNullException()
+    {
+        var matcher = Matcher();
+
+        var ex = Assert.Throws<ArgumentNullException>("recorded", () => matcher.Matches(Req("GET", Url), null!));
+
+        Assert.Equal("recorded", ex.ParamName);
+    }
+
+    [Fact]
     public void Matches_SameMethodAndUri_ReturnsTrue()
     {
         var matcher = Matcher();

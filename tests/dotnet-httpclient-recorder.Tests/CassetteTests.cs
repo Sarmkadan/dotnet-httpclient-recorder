@@ -20,6 +20,44 @@ public class CassetteTests
     private static IRequestMatcher Matcher { get; } = new StubMatcher();
 
     [Fact]
+    public void Constructor_WhitespaceName_ThrowsArgumentException()
+    {
+        var ex = Assert.Throws<ArgumentException>("name", () => new Cassette("   "));
+
+        Assert.Equal("name", ex.ParamName);
+    }
+
+    [Fact]
+    public void Add_Null_ThrowsArgumentNullException()
+    {
+        var cassette = new Cassette("test");
+
+        var ex = Assert.Throws<ArgumentNullException>("interaction", () => cassette.Add(null!));
+
+        Assert.Equal("interaction", ex.ParamName);
+    }
+
+    [Fact]
+    public void Find_NullMatcher_ThrowsArgumentNullException()
+    {
+        var cassette = new Cassette("test");
+
+        var ex = Assert.Throws<ArgumentNullException>("matcher", () => cassette.Find(Request(), null!));
+
+        Assert.Equal("matcher", ex.ParamName);
+    }
+
+    [Fact]
+    public void Find_NullRequest_ThrowsArgumentNullException()
+    {
+        var cassette = new Cassette("test");
+
+        var ex = Assert.Throws<ArgumentNullException>("request", () => cassette.Find(null!, Matcher));
+
+        Assert.Equal("request", ex.ParamName);
+    }
+
+    [Fact]
     public void Add_AppendsInOrder()
     {
         var cassette = new Cassette("test");
