@@ -35,6 +35,85 @@ await handler.FlushAsync(); // writes cassettes/GitHubApi_GetsUser.json on first
 
 Second run: same code, zero network calls.
 
+## Record modes
+
+Set `RecorderOptions.Mode` to choose how the handler treats each request.
+
+| Mode | Network call? | Writes cassette? | On miss |
+|------|---------------|------------------|---------|
+| `RecordMode.Once` | Only on miss | Yes, if a miss was recorded (on `FlushAsync`) | Makes the real request and records it |
+| `RecordMode.Record` | Always | Yes, overwrites the cassette (on `FlushAsync`) | n/a - every request is real |
+| `RecordMode.Replay` | Never | No | Throws `CassetteMissException` |
+| `RecordMode.Passthrough` | Always | No | n/a - cassette is bypassed |
+
+To make CI fail on any missing recording instead of hitting the network, pick the mode from an environment variable:
+
+```csharp
+var options = new RecorderOptions
+{
+    Mode = Environment.GetEnvironmentVariable("CI") is null ? RecordMode.Once : RecordMode.Replay,
+};
+```
+
+## Request matching
+
+By default a request matches a recording on method, URI and body. Adjust this with `RecorderOptions`:
+
+```csharp
+var options = new RecorderOptions
+{
+    MatchOnBody = false,
+    ConsumeInteractions = true,
+};
+options.MatchOnHeaders.Add("Accept");
+```
+
+- `MatchOnBody = false` - useful when the body holds values that change between runs (timestamps, generated IDs), so the request still matches its recording.
+- `MatchOnHeaders.Add("Accept")` - useful when a header selects the response, such as content negotiation between JSON and XML.
+- `ConsumeInteractions = true` - useful when the same request is made several times and each call should get the next recording, such as polling a job status endpoint.
+
+For rules the options cannot express, implement `IRequestMatcher` and assign it to `Matcher`. The example below ignores the query string:
+
+```csharp
+using HttpClientRecorder;
+
+public sealed class IgnoreQueryMatcher : IRequestMatcher
+{
+    public bool Matches(RecordedRequest live, RecordedRequest recorded) =>
+        string.Equals(live.Method, recorded.Method, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(StripQuery(live.Uri), StripQuery(recorded.Uri), StringComparison.Ordinal);
+
+    private static string StripQuery(string uri)
+    {
+        var index = uri.IndexOf('?', StringComparison.Ordinal);
+        return index < 0 ? uri : uri[..index];
+    }
+}
+
+var options = new RecorderOptions
+{
+    Matcher = new IgnoreQueryMatcher(),
+};
+```
+
+When `Matcher` is set, it replaces the default matcher, so `MatchOnBody` and `MatchOnHeaders` no longer apply.
+
+## Redaction
+
+Secrets are stripped from requests and responses before they reach a cassette. The defaults are:
+
+- Request headers: `Authorization`, `Cookie` (`RedactedRequestHeaders`)
+- Response headers: `Set-Cookie` (`RedactedResponseHeaders`)
+
+Header names are matched case-insensitively. Add your own request headers like this:
+
+```csharp
+var options = new RecorderOptions();
+options.RedactedRequestHeaders.Add("X-Api-Key");
+```
+
+By default redacted headers are removed. Set `RedactionStyle = RedactionStyle.Mask` to keep them with the value `[REDACTED]` instead.
+
 ## Installation
 
 ```bash
@@ -43,7 +122,7 @@ dotnet add package HttpClientRecorder
 
 ## Status
 
-Early scaffold - public API shape is defined, core logic is not yet implemented.
+Core record/replay logic is implemented: `RecordingHandler`, the file and in-memory cassette stores, and the default request matcher. The public API may still change before 1.0.
 
 ## License
 
