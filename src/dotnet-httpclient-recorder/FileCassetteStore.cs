@@ -14,19 +14,22 @@ public sealed class FileCassetteStore : ICassetteStore
         WriteIndented = true,
     };
 
-    private readonly string _directory;
-
     /// <summary>
     /// Creates a store that keeps cassettes in <paramref name="directory"/>. The directory is created on first save.
     /// </summary>
-    /// <param name="directory">Directory that holds the cassette files.</param>
+    /// <param name="directory">Directory that holds the cassette files. Relative paths are resolved to full paths.</param>
     /// <exception cref="ArgumentException"><paramref name="directory"/> is <c>null</c>, empty or whitespace.</exception>
     public FileCassetteStore(string directory)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
 
-        _directory = directory;
+        Directory = Path.GetFullPath(directory);
     }
+
+    /// <summary>
+    /// Full path of the directory that holds the cassette files.
+    /// </summary>
+    public string Directory { get; }
 
     /// <inheritdoc />
     public async Task<ICassette> LoadAsync(string name, CancellationToken cancellationToken = default)
@@ -50,12 +53,13 @@ public sealed class FileCassetteStore : ICassetteStore
     public async Task SaveAsync(ICassette cassette, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cassette);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cassette.Name);
 
-        Directory.CreateDirectory(_directory);
+        System.IO.Directory.CreateDirectory(Directory);
 
         var fileName = CassetteNameSanitizer.ToFileName(cassette.Name);
         var target = GetPath(cassette.Name);
-        var temp = Path.Combine(_directory, $"{fileName}.{Guid.NewGuid():N}.tmp");
+        var temp = Path.Combine(Directory, $"{fileName}.{Guid.NewGuid():N}.tmp");
 
         var file = new CassetteFile
         {
@@ -82,9 +86,12 @@ public sealed class FileCassetteStore : ICassetteStore
         }
     }
 
+    /// <remarks>
+    /// Names are sanitized by <see cref="CassetteNameSanitizer"/>, so separators and <c>..</c> never leave <see cref="Directory"/>.
+    /// </remarks>
     private string GetPath(string name)
     {
-        return Path.Combine(_directory, CassetteNameSanitizer.ToFileName(name) + ".json");
+        return Path.Combine(Directory, CassetteNameSanitizer.ToFileName(name) + ".json");
     }
 
     /// <summary>

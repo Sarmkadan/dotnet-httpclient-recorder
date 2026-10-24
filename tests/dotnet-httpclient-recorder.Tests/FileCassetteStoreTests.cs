@@ -196,4 +196,50 @@ public class FileCassetteStoreTests : IDisposable
 
         await Assert.ThrowsAsync<JsonException>(() => store.LoadAsync("Corrupt"));
     }
+
+    [Fact]
+    public void Constructor_EmptyDirectory_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => new FileCassetteStore(""));
+    }
+
+    [Fact]
+    public void Constructor_RelativeDirectory_ExposesFullPath()
+    {
+        var store = new FileCassetteStore("relative-cassettes");
+
+        Assert.Equal(Path.GetFullPath("relative-cassettes"), store.Directory);
+    }
+
+    [Fact]
+    public async Task LoadAsync_NameWithPathSeparator_StaysInsideDirectory()
+    {
+        // CassetteNameSanitizer exists, so separators and ".." are sanitized rather than rejected.
+        var directory = Path.Combine(_directory, "cassettes");
+        var store = new FileCassetteStore(directory);
+        const string name = "../../escaped/name";
+
+        await store.SaveAsync(new Cassette(name, [Interaction("https://api.example.com/a")]));
+
+        var file = Assert.Single(Directory.GetFiles(directory));
+        Assert.Equal(store.Directory, Path.GetDirectoryName(Path.GetFullPath(file)));
+        var loaded = await store.LoadAsync(name);
+        Assert.Single(loaded.Interactions);
+    }
+
+    [Fact]
+    public async Task SaveAsync_NullCassette_ThrowsArgumentNullException()
+    {
+        var store = new FileCassetteStore(_directory);
+
+        await Assert.ThrowsAsync<ArgumentNullException>(() => store.SaveAsync(null!));
+    }
+
+    [Fact]
+    public async Task SaveAsync_WhitespaceName_ThrowsArgumentException()
+    {
+        var store = new FileCassetteStore(_directory);
+
+        await Assert.ThrowsAsync<ArgumentException>(() => store.SaveAsync(new Cassette("   ")));
+    }
 }
