@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\dotnet-httpclient-recorder\dotnet-httpclient-recorder.csproj" />
+    <ProjectReference Include="..\..\src\HttpClientRecorder.DependencyInjection\HttpClientRecorder.DependencyInjection.csproj" />
   </ItemGroup>
 
 </Project>

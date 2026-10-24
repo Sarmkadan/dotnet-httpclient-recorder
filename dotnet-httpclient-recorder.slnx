@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/dotnet-httpclient-recorder/dotnet-httpclient-recorder.csproj" />
+    <Project Path="src/HttpClientRecorder.DependencyInjection/HttpClientRecorder.DependencyInjection.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/dotnet-httpclient-recorder.Tests/dotnet-httpclient-recorder.Tests.csproj" />
