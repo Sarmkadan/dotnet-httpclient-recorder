@@ -117,7 +117,7 @@ public sealed class RecordingHandler : DelegatingHandler
 
                 if (found is null)
                 {
-                    throw new CassetteMissException(snapshot);
+                    throw new CassetteMissException(snapshot, _cassetteName, cassette.Interactions);
                 }
 
                 return HttpMessageSnapshot.ToResponseMessage(found.Response, request);
