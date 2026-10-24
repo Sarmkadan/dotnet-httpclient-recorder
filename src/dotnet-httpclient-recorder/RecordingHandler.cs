@@ -22,6 +22,7 @@ public sealed class RecordingHandler : DelegatingHandler
     private readonly SemaphoreSlim _gate = new(1, 1);
     private ICassette? _cassette;
     private bool _recordReset;
+    private bool _disposed;
 
     /// <summary>
     /// Creates a handler backed by the default file-system cassette store.
@@ -57,6 +58,27 @@ public sealed class RecordingHandler : DelegatingHandler
     /// The active options.
     /// </summary>
     public RecorderOptions Options => _options;
+
+    /// <summary>
+    /// <c>true</c> if <see cref="FlushAsync"/> would currently write to the store: a cassette has been loaded,
+    /// the mode persists (not <see cref="RecordMode.Passthrough"/> or <see cref="RecordMode.Replay"/>), and the
+    /// cassette has changes not yet saved. A cassette that is not a <see cref="Cassette"/> is always treated as unsaved.
+    /// </summary>
+    public bool HasUnsavedInteractions
+    {
+        get
+        {
+            if (_cassette is null || !PersistsCassette)
+            {
+                return false;
+            }
+
+            return _cassette is not Cassette cassette || cassette.IsDirty;
+        }
+    }
+
+    private bool PersistsCassette =>
+        _options.Mode is not (RecordMode.Passthrough or RecordMode.Replay);
 
     /// <inheritdoc />
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -207,17 +229,89 @@ public sealed class RecordingHandler : DelegatingHandler
     }
 
     /// <summary>
-    /// Flushes any newly recorded interactions to the cassette store.
+    /// Saves the cassette to the store if it has unsaved interactions. Does nothing when no cassette has been
+    /// loaded yet, when <see cref="RecorderOptions.Mode"/> is <see cref="RecordMode.Passthrough"/> or
+    /// <see cref="RecordMode.Replay"/>, or when the cassette is not dirty.
     /// </summary>
     /// <param name="cancellationToken">Cancellation token.</param>
-    public Task FlushAsync(CancellationToken cancellationToken = default)
+    /// <exception cref="ObjectDisposedException">The handler has been disposed.</exception>
+    public async Task FlushAsync(CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException();
+        ObjectDisposedException.ThrowIf(_disposed, this);
+
+        if (_cassette is null || !PersistsCassette)
+        {
+            return;
+        }
+
+        // Held across save and MarkClean so an interaction added mid-save is not cleared as clean without being written.
+        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_cassette is Cassette dirtyCheck && !dirtyCheck.IsDirty)
+            {
+                return;
+            }
+
+            await _store.SaveAsync(_cassette, cancellationToken).ConfigureAwait(false);
+
+            if (_cassette is Cassette saved)
+            {
+                saved.MarkClean();
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
     }
 
-    /// <inheritdoc />
+    /// <summary>
+    /// Releases the handler. When disposing, flushes unsaved interactions by blocking on
+    /// <see cref="FlushAsync(CancellationToken)"/>, then disposes the internal gate and the inner handler.
+    /// </summary>
+    /// <remarks>
+    /// Blocking on the async flush in a synchronous dispose can deadlock under some synchronization contexts,
+    /// so prefer calling <c>await FlushAsync()</c> explicitly before disposing.
+    /// Only <see cref="IOException"/> and <see cref="UnauthorizedAccessException"/> raised during this implicit
+    /// flush are swallowed; any recorded interactions that fail to save for those reasons are lost silently.
+    /// Other exceptions propagate. Calling Dispose more than once has no further effect.
+    /// </remarks>
+    /// <param name="disposing"><c>true</c> when called from <see cref="IDisposable.Dispose"/>; <c>false</c> from a finalizer.</param>
     protected override void Dispose(bool disposing)
     {
-        base.Dispose(disposing);
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            if (disposing)
+            {
+                try
+                {
+                    FlushAsync().GetAwaiter().GetResult();
+                }
+                catch (IOException)
+                {
+                    // Best-effort flush on dispose: the store is unavailable and the cassette stays unsaved.
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    // Best-effort flush on dispose: the cassette location is not writable.
+                }
+                finally
+                {
+                    _gate.Dispose();
+                }
+            }
+        }
+        finally
+        {
+            // Set after the flush, because FlushAsync rejects calls on a disposed handler.
+            _disposed = true;
+            base.Dispose(disposing);
+        }
     }
 }
