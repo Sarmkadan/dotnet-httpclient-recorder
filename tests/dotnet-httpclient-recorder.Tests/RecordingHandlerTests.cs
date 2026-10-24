@@ -11,6 +11,14 @@ public class RecordingHandlerTests
     }
 
     [Fact]
+    public void Constructor_WithoutStore_UsesFileCassetteStore()
+    {
+        using var handler = new RecordingHandler("FetchesUser");
+
+        Assert.IsType<FileCassetteStore>(handler.Store);
+    }
+
+    [Fact]
     public void Options_DefaultModeIsOnce()
     {
         var options = new RecorderOptions();

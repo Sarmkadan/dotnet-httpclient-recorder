@@ -60,6 +60,11 @@ public sealed class RecordingHandler : DelegatingHandler
     public RecorderOptions Options => _options;
 
     /// <summary>
+    /// The cassette store this handler loads from and saves to.
+    /// </summary>
+    public ICassetteStore Store => _store;
+
+    /// <summary>
     /// <c>true</c> if <see cref="FlushAsync"/> would currently write to the store: a cassette has been loaded,
     /// the mode persists (not <see cref="RecordMode.Passthrough"/> or <see cref="RecordMode.Replay"/>), and the
     /// cassette has changes not yet saved. A cassette that is not a <see cref="Cassette"/> is always treated as unsaved.
