@@ -47,6 +47,56 @@ public static class HttpMessageSnapshot
         return new RecordedRequest(request.Method.Method, uri.AbsoluteUri, headers, body);
     }
 
+    /// <summary>
+    /// Captures the status code, filtered headers and text body of <paramref name="response"/>.
+    /// </summary>
+    /// <remarks>
+    /// The response content is buffered in place so that the caller can still read it after the snapshot is taken.
+    /// </remarks>
+    /// <param name="response">The response to capture.</param>
+    /// <param name="options">Recorder options; headers listed in <see cref="RecorderOptions.RedactedResponseHeaders"/> are dropped.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>An immutable snapshot of the response.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="response"/> or <paramref name="options"/> is <c>null</c>.</exception>
+    public static async Task<RecordedResponse> FromResponseAsync(
+        HttpResponseMessage response,
+        RecorderOptions options,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(response);
+        ArgumentNullException.ThrowIfNull(options);
+
+        var headers = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
+
+        void CopyResponseHeaders(HttpHeaders source)
+        {
+            foreach (var (name, values) in source)
+            {
+                if (options.RedactedResponseHeaders.Contains(name))
+                {
+                    continue;
+                }
+
+                headers[name] = headers.TryGetValue(name, out var existing)
+                    ? [.. existing, .. values]
+                    : [.. values];
+            }
+        }
+
+        CopyResponseHeaders(response.Headers);
+
+        string? body = null;
+        if (response.Content is { } content)
+        {
+            // Buffering keeps the content re-readable, so the caller can still consume the full body.
+            await content.LoadIntoBufferAsync().ConfigureAwait(false);
+            CopyResponseHeaders(content.Headers);
+            body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        return new RecordedResponse((int)response.StatusCode, headers, body);
+    }
+
     private static void CopyHeaders(
         HttpHeaders source,
         RecorderOptions options,
