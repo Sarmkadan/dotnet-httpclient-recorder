@@ -114,6 +114,129 @@ options.RedactedRequestHeaders.Add("X-Api-Key");
 
 By default redacted headers are removed. Set `RedactionStyle = RedactionStyle.Mask` to keep them with the value `[REDACTED]` instead.
 
+## Cassette files
+
+`FileCassetteStore` (the default store) writes one `{name}.json` file per cassette into `RecorderOptions.CassetteDirectory`. The file uses indented JSON with camelCase keys:
+
+```json
+{
+  "version": 1,
+  "name": "GitHubApi_GetsUser",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "uri": "https://api.github.com/users/octocat",
+        "headers": {
+          "Accept": [
+            "application/vnd.github+json"
+          ]
+        },
+        "body": null
+      },
+      "response": {
+        "statusCode": 200,
+        "headers": {
+          "Content-Type": [
+            "application/json; charset=utf-8"
+          ]
+        },
+        "body": "{\"login\":\"octocat\",\"id\":583231,\"type\":\"User\",\"name\":\"The Octocat\"}"
+      },
+      "recordedAt": "2026-10-24T09:15:02.418+00:00"
+    }
+  ]
+}
+```
+
+- `version` is the file format version. The current value is `1`.
+- `name` is the cassette name passed to `RecordingHandler`. The file name is a sanitized copy of it.
+- Every header maps to an array of values, since a header can repeat.
+- `body` is the body as text, or `null` when there is none.
+- `recordedAt` is the UTC time the interaction was captured.
+
+Cassettes are safe to commit because redacted headers are never written. By default `Authorization` and `Cookie` are removed from requests and `Set-Cookie` is removed from responses, and with `RedactionStyle.Mask` only the `[REDACTED]` placeholder is stored, never the secret. Redaction covers only the headers you list, so check the bodies and any custom headers before committing.
+
+## Custom storage
+
+Cassettes are persisted through `ICassetteStore`, which has two methods:
+
+- `Task<ICassette> LoadAsync(string name, CancellationToken cancellationToken = default)` returns the cassette with that name, or an empty one if none exists.
+- `Task SaveAsync(ICassette cassette, CancellationToken cancellationToken = default)` persists the cassette, replacing any earlier copy with the same name.
+
+The example below keeps cassettes in an in-memory dictionary:
+
+```csharp
+using HttpClientRecorder;
+
+public sealed class DictionaryCassetteStore : ICassetteStore
+{
+    private readonly Dictionary<string, List<RecordedInteraction>> _cassettes = new(StringComparer.Ordinal);
+
+    public Task<ICassette> LoadAsync(string name, CancellationToken cancellationToken = default)
+    {
+        var interactions = _cassettes.TryGetValue(name, out var stored)
+            ? stored
+            : new List<RecordedInteraction>();
+
+        return Task.FromResult<ICassette>(new Cassette(name, interactions));
+    }
+
+    public Task SaveAsync(ICassette cassette, CancellationToken cancellationToken = default)
+    {
+        _cassettes[cassette.Name] = cassette.Interactions.ToList();
+
+        return Task.CompletedTask;
+    }
+}
+```
+
+Pass the store to the three-argument constructor. When a store is given, `RecorderOptions.CassetteDirectory` is not used:
+
+```csharp
+var store = new DictionaryCassetteStore();
+var handler = new RecordingHandler("GitHubApi_GetsUser", new RecorderOptions(), store);
+```
+
+`Cassette` is the library's own `ICassette` implementation, so the store can build one from a list of interactions. `InMemoryCassetteStore` in the library does the same job and is a ready-made option for tests.
+
+## Usage with IHttpClientFactory
+
+Register the handler on a named client with `AddHttpMessageHandler`:
+
+```csharp
+var options = new RecorderOptions
+{
+    Mode = RecordMode.Once,
+    CassetteDirectory = "cassettes",
+};
+
+services.AddHttpClient("github")
+    .AddHttpMessageHandler(() => new RecordingHandler("GitHub", options));
+```
+
+The factory creates the handler itself, so the test has no reference to call `FlushAsync` on. Create the handler yourself and return that instance from the lambda to keep the reference:
+
+```csharp
+var handler = new RecordingHandler("GitHub", new RecorderOptions());
+
+services.AddHttpClient("github")
+    .AddHttpMessageHandler(() => handler);
+```
+
+`FlushAsync` must be awaited at the end of the test. It writes the cassette only when a miss was recorded, so a test that skips the flush silently saves nothing. With xUnit, await it in `IAsyncLifetime.DisposeAsync`:
+
+```csharp
+public sealed class GitHubApiTests : IAsyncLifetime
+{
+    private readonly RecordingHandler _handler = new("GitHub", new RecorderOptions());
+
+    public Task InitializeAsync() => Task.CompletedTask;
+
+    public Task DisposeAsync() => _handler.FlushAsync();
+}
+```
+
 ## Installation
 
 ```bash
