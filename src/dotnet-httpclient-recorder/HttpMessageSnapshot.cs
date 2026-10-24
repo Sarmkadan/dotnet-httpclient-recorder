@@ -1,5 +1,4 @@
 using System.Net;
-using System.Net.Http.Headers;
 
 namespace HttpClientRecorder;
 
@@ -33,17 +32,18 @@ public static class HttpMessageSnapshot
             throw new InvalidOperationException("The request URI must be absolute to be recorded.");
         }
 
-        var headers = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-        CopyHeaders(request.Headers, options, headers);
+        IEnumerable<KeyValuePair<string, IEnumerable<string>>> requestHeaders = request.Headers;
 
         string? body = null;
         if (request.Content is { } content)
         {
             // Buffering keeps the content re-readable, so the downstream send still gets the full body.
             await content.LoadIntoBufferAsync().ConfigureAwait(false);
-            CopyHeaders(content.Headers, options, headers);
+            requestHeaders = request.Headers.Concat(content.Headers);
             body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        var headers = HeaderRedactor.Redact(requestHeaders, options.RedactedRequestHeaders, options.RedactionStyle);
 
         return new RecordedRequest(request.Method.Method, uri.AbsoluteUri, headers, body);
     }
@@ -67,33 +67,18 @@ public static class HttpMessageSnapshot
         ArgumentNullException.ThrowIfNull(response);
         ArgumentNullException.ThrowIfNull(options);
 
-        var headers = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase);
-
-        void CopyResponseHeaders(HttpHeaders source)
-        {
-            foreach (var (name, values) in source)
-            {
-                if (options.RedactedResponseHeaders.Contains(name))
-                {
-                    continue;
-                }
-
-                headers[name] = headers.TryGetValue(name, out var existing)
-                    ? [.. existing, .. values]
-                    : [.. values];
-            }
-        }
-
-        CopyResponseHeaders(response.Headers);
+        IEnumerable<KeyValuePair<string, IEnumerable<string>>> responseHeaders = response.Headers;
 
         string? body = null;
         if (response.Content is { } content)
         {
             // Buffering keeps the content re-readable, so the caller can still consume the full body.
             await content.LoadIntoBufferAsync().ConfigureAwait(false);
-            CopyResponseHeaders(content.Headers);
+            responseHeaders = response.Headers.Concat(content.Headers);
             body = await content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
         }
+
+        var headers = HeaderRedactor.Redact(responseHeaders, options.RedactedResponseHeaders, options.RedactionStyle);
 
         return new RecordedResponse((int)response.StatusCode, headers, body);
     }
@@ -142,23 +127,5 @@ public static class HttpMessageSnapshot
         }
 
         return response;
-    }
-
-    private static void CopyHeaders(
-        HttpHeaders source,
-        RecorderOptions options,
-        Dictionary<string, string[]> target)
-    {
-        foreach (var (name, values) in source)
-        {
-            if (options.RedactedRequestHeaders.Contains(name))
-            {
-                continue;
-            }
-
-            target[name] = target.TryGetValue(name, out var existing)
-                ? [.. existing, .. values]
-                : [.. values];
-        }
     }
 }

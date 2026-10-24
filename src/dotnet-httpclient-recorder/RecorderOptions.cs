@@ -30,6 +30,13 @@ public sealed class RecorderOptions
         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Set-Cookie" };
 
     /// <summary>
+    /// How headers listed in <see cref="RedactedRequestHeaders"/> and <see cref="RedactedResponseHeaders"/> are recorded.
+    /// <see cref="RedactionStyle.Remove"/> drops them; <see cref="RedactionStyle.Mask"/> keeps them with the value <c>[REDACTED]</c>.
+    /// Default: <see cref="RedactionStyle.Remove"/>.
+    /// </summary>
+    public RedactionStyle RedactionStyle { get; set; } = RedactionStyle.Remove;
+
+    /// <summary>
     /// Headers that take part in request matching. Empty means headers are ignored when matching.
     /// </summary>
     public ISet<string> MatchOnHeaders { get; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
