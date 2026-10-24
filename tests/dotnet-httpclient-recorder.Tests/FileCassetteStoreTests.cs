@@ -1,0 +1,107 @@
+using HttpClientRecorder;
+
+namespace HttpClientRecorder.Tests;
+
+public class FileCassetteStoreTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "FileCassetteStoreTests", Guid.NewGuid().ToString("N"));
+
+    public void Dispose()
+    {
+        if (Directory.Exists(_directory))
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+    }
+
+    private static RecordedInteraction Interaction(string uri, string? body = null)
+    {
+        var requestHeaders = new Dictionary<string, string[]> { ["Accept"] = ["application/json", "text/plain"] };
+        var responseHeaders = new Dictionary<string, string[]> { ["Content-Type"] = ["application/json"] };
+
+        return new RecordedInteraction(
+            new RecordedRequest("POST", uri, requestHeaders, body),
+            new RecordedResponse(201, responseHeaders, "{\"ok\":true}"),
+            new DateTimeOffset(2026, 10, 24, 12, 0, 0, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public async Task LoadAsync_MissingFile_ReturnsEmptyCassette()
+    {
+        var store = new FileCassetteStore(_directory);
+
+        var cassette = await store.LoadAsync("Missing");
+
+        Assert.Equal("Missing", cassette.Name);
+        Assert.Empty(cassette.Interactions);
+        Assert.False(Directory.Exists(_directory));
+    }
+
+    [Fact]
+    public async Task SaveAsync_ThenLoadAsync_RoundTripsInteractions()
+    {
+        var store = new FileCassetteStore(_directory);
+        var original = new Cassette("FetchesUser", [Interaction("https://api.example.com/a", "{}"), Interaction("https://api.example.com/b")]);
+
+        await store.SaveAsync(original);
+        var loaded = await store.LoadAsync("FetchesUser");
+
+        Assert.Equal(2, loaded.Interactions.Count);
+        for (var i = 0; i < original.Interactions.Count; i++)
+        {
+            AssertSameInteraction(original.Interactions[i], loaded.Interactions[i]);
+        }
+    }
+
+    private static void AssertSameInteraction(RecordedInteraction expected, RecordedInteraction actual)
+    {
+        // Records compare dictionary headers by reference, so compare the contents explicitly.
+        Assert.Equal(expected.Request.Method, actual.Request.Method);
+        Assert.Equal(expected.Request.Uri, actual.Request.Uri);
+        Assert.Equal(expected.Request.Body, actual.Request.Body);
+        AssertSameHeaders(expected.Request.Headers, actual.Request.Headers);
+        Assert.Equal(expected.Response.StatusCode, actual.Response.StatusCode);
+        Assert.Equal(expected.Response.Body, actual.Response.Body);
+        AssertSameHeaders(expected.Response.Headers, actual.Response.Headers);
+        Assert.Equal(expected.RecordedAt, actual.RecordedAt);
+    }
+
+    private static void AssertSameHeaders(
+        IReadOnlyDictionary<string, string[]> expected,
+        IReadOnlyDictionary<string, string[]> actual)
+    {
+        Assert.Equal(expected.Keys.OrderBy(k => k), actual.Keys.OrderBy(k => k));
+        foreach (var (name, values) in expected)
+        {
+            Assert.Equal(values, actual[name]);
+        }
+    }
+
+    [Fact]
+    public async Task SaveAsync_WritesVersionedCamelCaseJsonFile()
+    {
+        var store = new FileCassetteStore(_directory);
+
+        await store.SaveAsync(new Cassette("Shape", [Interaction("https://api.example.com/a")]));
+
+        var json = await File.ReadAllTextAsync(Path.Combine(_directory, "Shape.json"));
+        Assert.Contains("\"version\": 1", json);
+        Assert.Contains("\"name\": \"Shape\"", json);
+        Assert.Contains("\"interactions\"", json);
+        Assert.Contains("\"statusCode\": 201", json);
+    }
+
+    [Fact]
+    public async Task SaveAsync_ExistingCassette_OverwritesAndLeavesNoTempFiles()
+    {
+        var store = new FileCassetteStore(_directory);
+        await store.SaveAsync(new Cassette("Twice", [Interaction("https://api.example.com/old")]));
+
+        await store.SaveAsync(new Cassette("Twice", [Interaction("https://api.example.com/new")]));
+
+        var loaded = await store.LoadAsync("Twice");
+        var single = Assert.Single(loaded.Interactions);
+        Assert.Equal("https://api.example.com/new", single.Request.Uri);
+        Assert.Equal(["Twice.json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
+    }
+}
