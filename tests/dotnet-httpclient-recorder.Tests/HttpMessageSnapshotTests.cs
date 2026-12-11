@@ -119,6 +119,69 @@ public class HttpMessageSnapshotTests
     }
 
     [Fact]
+    public async Task FromResponseAsync_PngBytes_StoresBase64()
+    {
+        byte[] bytes = [0x89, 0x50, 0x4E, 0x47, 0xFF, 0x00];
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new ByteArrayContent(bytes),
+        };
+        response.Content.Headers.ContentType = new MediaTypeHeaderValue("image/png");
+
+        var snapshot = await HttpMessageSnapshot.FromResponseAsync(response, new RecorderOptions());
+
+        Assert.Equal("base64", snapshot.BodyEncoding);
+        Assert.Equal("iVBOR/8A", snapshot.Body);
+    }
+
+    [Fact]
+    public async Task FromResponseAsync_JsonUtf8_StoresText()
+    {
+        using var response = new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("{\"a\":\"ü\"}", Encoding.UTF8, "application/json"),
+        };
+
+        var snapshot = await HttpMessageSnapshot.FromResponseAsync(response, new RecorderOptions());
+
+        Assert.Null(snapshot.BodyEncoding);
+        Assert.Equal("{\"a\":\"ü\"}", snapshot.Body);
+    }
+
+    [Fact]
+    public async Task ToResponseMessage_Base64Body_RestoresExactBytes()
+    {
+        byte[] bytes = [0x89, 0x50, 0x4E, 0x47, 0xFF, 0x00];
+        var recorded = new RecordedResponse(
+            200,
+            new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["Content-Type"] = ["image/png"],
+            },
+            "iVBOR/8A")
+        {
+            BodyEncoding = "base64",
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://example.test/api/image");
+
+        using var response = HttpMessageSnapshot.ToResponseMessage(recorded, request);
+
+        Assert.Equal(bytes, await response.Content.ReadAsByteArrayAsync());
+        Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public void ToResponseMessage_404_ReasonPhraseIsNotFoundWithSpace()
+    {
+        var recorded = new RecordedResponse(404, new Dictionary<string, string[]>(), null);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://example.test/api/missing");
+
+        using var response = HttpMessageSnapshot.ToResponseMessage(recorded, request);
+
+        Assert.Equal("Not Found", response.ReasonPhrase);
+    }
+
+    [Fact]
     public async Task ToResponseMessage_RestoresStatusHeadersAndBody()
     {
         const string body = "{\"error\":\"not found\"}";

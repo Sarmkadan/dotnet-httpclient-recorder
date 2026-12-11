@@ -72,6 +72,30 @@ public class FileCassetteStoreTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task SaveAsync_ThenLoadAsync_RoundTripsBase64Response()
+    {
+        var store = new FileCassetteStore(_directory);
+        var original = new Cassette("Image",
+        [
+            new RecordedInteraction(
+                new RecordedRequest("GET", "https://api.example.com/logo.png", new Dictionary<string, string[]>(), null),
+                new RecordedResponse(
+                    200,
+                    new Dictionary<string, string[]> { ["Content-Type"] = ["image/png"] },
+                    "iVBOR/8A")
+                {
+                    BodyEncoding = "base64",
+                },
+                new DateTimeOffset(2026, 12, 11, 9, 0, 0, TimeSpan.Zero)),
+        ]);
+
+        await store.SaveAsync(original);
+        var loaded = await store.LoadAsync("Image");
+
+        AssertSameInteraction(original.Interactions[0], Assert.Single(loaded.Interactions));
+    }
+
     private static void AssertSameInteraction(RecordedInteraction expected, RecordedInteraction actual)
     {
         // Records compare dictionary headers by reference, so compare the contents explicitly.
@@ -81,6 +105,7 @@ public class FileCassetteStoreTests : IDisposable
         AssertSameHeaders(expected.Request.Headers, actual.Request.Headers);
         Assert.Equal(expected.Response.StatusCode, actual.Response.StatusCode);
         Assert.Equal(expected.Response.Body, actual.Response.Body);
+        Assert.Equal(expected.Response.BodyEncoding, actual.Response.BodyEncoding);
         AssertSameHeaders(expected.Response.Headers, actual.Response.Headers);
         Assert.Equal(expected.RecordedAt, actual.RecordedAt);
     }

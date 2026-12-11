@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace HttpClientRecorder;
 
 /// <summary>
@@ -18,11 +20,19 @@ public sealed record RecordedRequest(
 /// </summary>
 /// <param name="StatusCode">Numeric HTTP status code.</param>
 /// <param name="Headers">Response headers after filtering.</param>
-/// <param name="Body">Response body as text, or <c>null</c> if none.</param>
+/// <param name="Body">Response body as text, or <c>null</c> if none. Holds Base64 text when <see cref="BodyEncoding"/> is <c>"base64"</c>.</param>
 public sealed record RecordedResponse(
     int StatusCode,
     IReadOnlyDictionary<string, string[]> Headers,
-    string? Body);
+    string? Body)
+{
+    /// <summary>
+    /// Encoding of <see cref="Body"/>: <c>"base64"</c> for raw bytes, or <c>null</c> (also <c>"utf8"</c> when read) for text.
+    /// Omitted from the JSON file when <c>null</c>.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? BodyEncoding { get; init; }
+}
 
 /// <summary>
 /// A single request/response pair stored in a cassette.
