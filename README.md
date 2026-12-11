@@ -96,7 +96,7 @@ var options = new RecorderOptions
 };
 ```
 
-When `Matcher` is set, it replaces the default matcher, so `MatchOnBody` and `MatchOnHeaders` no longer apply.
+When `Matcher` is set, it replaces the default matcher, so `MatchOnBody` and `MatchOnHeaders` no longer apply. Setting `MatchOnHeaders` together with `Matcher` is rejected: `RecordingHandler` throws `ArgumentException` at construction. To combine both, compose `DefaultRequestMatcher` with your matcher using `CompositeRequestMatcher`.
 
 ## Redaction
 

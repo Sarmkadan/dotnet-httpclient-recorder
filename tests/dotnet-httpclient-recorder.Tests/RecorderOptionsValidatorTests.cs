@@ -34,6 +34,52 @@ public class RecorderOptionsValidatorTests
     }
 
     [Fact]
+    public void GetErrors_CustomMatcherWithMatchOnHeaders_ReportsError()
+    {
+        var options = new RecorderOptions { Matcher = new DelegateRequestMatcher((live, recorded) => true) };
+        options.MatchOnHeaders.Add("X-B");
+        options.MatchOnHeaders.Add("Accept");
+
+        var errors = RecorderOptionsValidator.GetErrors(options);
+
+        Assert.Contains(errors, error => error.Contains("Accept, X-B", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void GetErrors_CustomMatcherWithoutMatchOnHeaders_NoErrors()
+    {
+        var options = new RecorderOptions { Matcher = new DelegateRequestMatcher((live, recorded) => true) };
+
+        var errors = RecorderOptionsValidator.GetErrors(options);
+
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void GetErrors_CustomMatcherAndMatchOnBodyFalse_NoErrors()
+    {
+        var options = new RecorderOptions
+        {
+            Matcher = new DelegateRequestMatcher((live, recorded) => true),
+            MatchOnBody = false,
+        };
+
+        var errors = RecorderOptionsValidator.GetErrors(options);
+
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void GetErrors_CassetteDirectoryWithNewline_ReportsError()
+    {
+        var options = new RecorderOptions { CassetteDirectory = "cassettes\n" };
+
+        var errors = RecorderOptionsValidator.GetErrors(options);
+
+        Assert.Contains(errors, error => error.Contains("CassetteDirectory", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void GetErrors_UndefinedMode_ReportsError()
     {
         var options = new RecorderOptions { Mode = (RecordMode)42 };

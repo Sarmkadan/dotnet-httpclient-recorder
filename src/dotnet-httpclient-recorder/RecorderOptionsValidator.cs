@@ -29,11 +29,13 @@ public static class RecorderOptionsValidator
     /// <remarks>
     /// Rules:
     /// <list type="bullet">
-    /// <item><description><see cref="RecorderOptions.CassetteDirectory"/> must not be empty or whitespace and must not contain invalid path characters.</description></item>
+    /// <item><description><see cref="RecorderOptions.CassetteDirectory"/> must not be empty or whitespace, must not contain invalid path characters, and must not contain control characters (U+0000 to U+001F).</description></item>
     /// <item><description><see cref="RecorderOptions.Mode"/> must be a defined <see cref="RecordMode"/> value.</description></item>
     /// <item><description>A header must not appear in both <see cref="RecorderOptions.MatchOnHeaders"/> and
     /// <see cref="RecorderOptions.RedactedRequestHeaders"/>, because a redacted header can never match.
     /// This rule is skipped when <see cref="RecorderOptions.Matcher"/> is set, since the custom matcher decides matching.</description></item>
+    /// <item><description>When <see cref="RecorderOptions.Matcher"/> is set, <see cref="RecorderOptions.MatchOnHeaders"/> must be empty,
+    /// because the custom matcher replaces the default one that would use it.</description></item>
     /// </list>
     /// </remarks>
     /// <param name="options">The options to validate.</param>
@@ -52,6 +54,10 @@ public static class RecorderOptionsValidator
         {
             ValidateHeaderConflicts(options, errors);
         }
+        else
+        {
+            ValidateMatcherConflicts(options, errors);
+        }
 
         return errors;
     }
@@ -64,7 +70,8 @@ public static class RecorderOptionsValidator
             return;
         }
 
-        if (directory.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+        // Path.GetInvalidPathChars is platform-specific (on Linux only '\0'), so control characters are rejected explicitly.
+        if (directory.IndexOfAny(Path.GetInvalidPathChars()) >= 0 || directory.Any(c => c < 0x20))
         {
             errors.Add($"CassetteDirectory '{directory}' contains invalid path characters.");
         }
@@ -76,6 +83,18 @@ public static class RecorderOptionsValidator
         {
             errors.Add($"Mode '{(int)mode}' is not a defined RecordMode value.");
         }
+    }
+
+    private static void ValidateMatcherConflicts(RecorderOptions options, List<string> errors)
+    {
+        // MatchOnBody is not checked: it defaults to true, so a custom matcher cannot tell whether it was set deliberately.
+        if (options.MatchOnHeaders.Count == 0)
+        {
+            return;
+        }
+
+        var names = string.Join(", ", options.MatchOnHeaders.OrderBy(name => name, StringComparer.OrdinalIgnoreCase));
+        errors.Add($"MatchOnHeaders ({names}) has no effect because a custom Matcher is set; compose DefaultRequestMatcher with CompositeRequestMatcher instead.");
     }
 
     private static void ValidateHeaderConflicts(RecorderOptions options, List<string> errors)
