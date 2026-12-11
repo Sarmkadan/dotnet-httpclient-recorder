@@ -213,13 +213,75 @@ public class FileCassetteStoreTests : IDisposable
     }
 
     [Fact]
-    public async Task LoadAsync_CorruptJson_ThrowsJsonException()
+    public async Task LoadAsync_CorruptJson_ThrowsInvalidDataException()
     {
         Directory.CreateDirectory(_directory);
         await File.WriteAllTextAsync(Path.Combine(_directory, "Corrupt.json"), "{ not json");
         var store = new FileCassetteStore(_directory);
 
-        await Assert.ThrowsAsync<JsonException>(() => store.LoadAsync("Corrupt"));
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync("Corrupt"));
+        Assert.IsType<JsonException>(ex.InnerException);
+        Assert.Contains(Path.Combine(_directory, "Corrupt.json"), ex.Message);
+    }
+
+    private async Task WriteRawCassetteAsync(string fileName, string json)
+    {
+        Directory.CreateDirectory(_directory);
+        await File.WriteAllTextAsync(Path.Combine(_directory, fileName), json);
+    }
+
+    [Fact]
+    public async Task LoadAsync_FutureVersion_ThrowsInvalidDataException()
+    {
+        await WriteRawCassetteAsync("Future.json", "{\"version\":2,\"name\":\"Future\",\"interactions\":[]}");
+        var store = new FileCassetteStore(_directory);
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync("Future"));
+        Assert.Contains(Path.Combine(_directory, "Future.json"), ex.Message);
+        Assert.Contains("version 2", ex.Message);
+        Assert.Contains("upgrade HttpClientRecorder", ex.Message);
+    }
+
+    [Fact]
+    public async Task LoadAsync_NameCollision_Throws()
+    {
+        var store = new FileCassetteStore(_directory);
+        await store.SaveAsync(new Cassette("a b", [Interaction("https://api.example.com/a")]));
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync("a_b"));
+        Assert.Contains("'a b'", ex.Message);
+        Assert.Contains("'a_b'", ex.Message);
+    }
+
+    [Fact]
+    public async Task LoadAsync_HeadersAreCaseInsensitive()
+    {
+        var store = new FileCassetteStore(_directory);
+        await store.SaveAsync(new Cassette("Headers", [Interaction("https://api.example.com/a")]));
+
+        var loaded = Assert.Single((await store.LoadAsync("Headers")).Interactions);
+
+        Assert.Equal(["application/json", "text/plain"], loaded.Request.Headers["accept"]);
+        Assert.Equal(["application/json"], loaded.Response.Headers["content-type"]);
+    }
+
+    [Fact]
+    public async Task LoadAsync_NullInteraction_ThrowsWithIndex()
+    {
+        await WriteRawCassetteAsync("Nulls.json", "{\"version\":1,\"name\":\"Nulls\",\"interactions\":[null]}");
+        var store = new FileCassetteStore(_directory);
+
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync("Nulls"));
+        Assert.Contains("index 0", ex.Message);
+    }
+
+    [Fact]
+    public async Task LoadAsync_NullInteractionsList_Throws()
+    {
+        await WriteRawCassetteAsync("NullList.json", "{\"version\":1,\"name\":\"NullList\",\"interactions\":null}");
+        var store = new FileCassetteStore(_directory);
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => store.LoadAsync("NullList"));
     }
 
     [Fact]

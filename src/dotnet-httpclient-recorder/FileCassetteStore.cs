@@ -43,10 +43,67 @@ public sealed class FileCassetteStore : ICassetteStore
         }
 
         await using var stream = File.OpenRead(path);
-        var file = await JsonSerializer.DeserializeAsync<CassetteFile>(stream, SerializerOptions, cancellationToken)
-            ?? throw new InvalidDataException($"Cassette file '{path}' is empty.");
+        CassetteFile? file;
+        try
+        {
+            file = await JsonSerializer.DeserializeAsync<CassetteFile>(stream, SerializerOptions, cancellationToken);
+        }
+        catch (JsonException ex)
+        {
+            throw new InvalidDataException($"Cassette file '{path}' is not valid JSON: {ex.Message}", ex);
+        }
 
-        return new Cassette(name, file.Interactions);
+        if (file is null)
+        {
+            throw new InvalidDataException($"Cassette file '{path}' is empty.");
+        }
+
+        if (file.Version < 1)
+        {
+            throw new InvalidDataException($"Cassette file '{path}' has no valid format version (found {file.Version}); expected version 1.");
+        }
+
+        if (file.Version > 1)
+        {
+            throw new InvalidDataException($"Cassette file '{path}' has format version {file.Version}, but this build reads only version 1; upgrade HttpClientRecorder to load it.");
+        }
+
+        if (!string.IsNullOrEmpty(file.Name) && !string.Equals(file.Name, name, StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                $"Cassette file '{path}' stores cassette '{file.Name}', not '{name}'. Both names map to the same file; rename one of the cassettes.");
+        }
+
+        if (file.Interactions is null)
+        {
+            throw new InvalidDataException($"Cassette file '{path}' has a null interactions list; expected an array.");
+        }
+
+        var interactions = new List<RecordedInteraction>(file.Interactions.Count);
+        for (var i = 0; i < file.Interactions.Count; i++)
+        {
+            var interaction = file.Interactions[i];
+            if (interaction?.Request?.Headers is null || interaction.Response?.Headers is null)
+            {
+                throw new InvalidDataException($"Cassette file '{path}' has a null or incomplete interaction at index {i}.");
+            }
+
+            interactions.Add(interaction with
+            {
+                Request = interaction.Request with { Headers = CopyHeaders(interaction.Request.Headers) },
+                Response = interaction.Response with { Headers = CopyHeaders(interaction.Response.Headers) },
+            });
+        }
+
+        return new Cassette(name, interactions);
+    }
+
+    /// <summary>
+    /// Copies headers into a case-insensitive dictionary, matching the comparer used when headers are recorded live.
+    /// </summary>
+    private static Dictionary<string, string[]> CopyHeaders(IReadOnlyDictionary<string, string[]> headers)
+    {
+        return new Dictionary<string, string[]>(headers, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <inheritdoc />
