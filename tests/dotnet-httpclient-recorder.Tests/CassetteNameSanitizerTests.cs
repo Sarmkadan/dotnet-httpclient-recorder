@@ -1,3 +1,4 @@
+using System.Text;
 using HttpClientRecorder;
 
 namespace HttpClientRecorder.Tests;
@@ -42,7 +43,7 @@ public class CassetteNameSanitizerTests
 
         Assert.DoesNotContain('/', result);
         Assert.DoesNotContain(' ', result);
-        Assert.Equal("MyTests_GetUser(id:_5)", result);
+        Assert.Equal("MyTests_GetUser(id_5)", result);
     }
 
     [Fact]
@@ -87,5 +88,43 @@ public class CassetteNameSanitizerTests
         var name = new string('y', 400);
 
         Assert.Equal(CassetteNameSanitizer.ToFileName(name), CassetteNameSanitizer.ToFileName(name));
+    }
+
+    [Theory]
+    [InlineData("a:b", "a_b")]
+    [InlineData("a*b?c", "a_b_c")]
+    [InlineData("a<b>|c", "a_b_c")]
+    [InlineData("a\\b", "a_b")]
+    public void ToFileName_WindowsInvalidChars_ReplacedOnEveryOs(string name, string expected)
+    {
+        Assert.Equal(expected, CassetteNameSanitizer.ToFileName(name));
+    }
+
+    [Theory]
+    [InlineData("CON", "CON_")]
+    [InlineData("nul", "nul_")]
+    [InlineData("Com1", "Com1_")]
+    [InlineData("CON.txt", "CON_.txt")]
+    [InlineData("CONSOLE", "CONSOLE")]
+    public void ToFileName_ReservedDeviceName_Suffixed(string name, string expected)
+    {
+        Assert.Equal(expected, CassetteNameSanitizer.ToFileName(name));
+    }
+
+    [Fact]
+    public void ToFileName_TrailingDot_Stripped()
+    {
+        Assert.Equal("test", CassetteNameSanitizer.ToFileName("test."));
+    }
+
+    [Fact]
+    public void ToFileName_SurrogatePairAtCutoff_NotSplit()
+    {
+        var name = new string('a', 149) + "😀" + new string('b', 10);
+
+        var result = CassetteNameSanitizer.ToFileName(name);
+
+        Assert.StartsWith(new string('a', 149) + "_", result);
+        Assert.Equal(result, Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(result)));
     }
 }

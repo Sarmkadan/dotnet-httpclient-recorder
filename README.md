@@ -150,7 +150,7 @@ By default redacted headers are removed. Set `RedactionStyle = RedactionStyle.Ma
 ```
 
 - `version` is the file format version. The current value is `1`.
-- `name` is the cassette name passed to `RecordingHandler`. The file name is a sanitized copy of it.
+- `name` is the cassette name passed to `RecordingHandler`. The file name is a sanitized copy of it. Names are sanitized identically on all OSes, so a cassette recorded on Windows is found on Linux and macOS and the reverse. Characters invalid on any OS (control characters, `"*/:<>?\|`) and spaces become `_`, trailing `.` and `_` are removed, Windows device names such as `CON` get a `_` suffix, and names longer than 150 characters are truncated and suffixed with a short hash.
 - Every header maps to an array of values, since a header can repeat.
 - `body` is the body as text, or `null` when there is none.
 - `recordedAt` is the UTC time the interaction was captured.

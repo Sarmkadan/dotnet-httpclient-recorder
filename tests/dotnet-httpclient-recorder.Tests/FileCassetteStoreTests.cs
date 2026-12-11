@@ -144,7 +144,7 @@ public class FileCassetteStoreTests : IDisposable
         await store.SaveAsync(new Cassette(name, [Interaction("https://api.example.com/a")]));
         var loaded = await store.LoadAsync(name);
 
-        Assert.Equal(["MyTests_GetUser(id:_5).json"], Directory.GetFiles(_directory).Select(Path.GetFileName));
+        Assert.Equal(["MyTests_GetUser(id_5).json"],Directory.GetFiles(_directory).Select(Path.GetFileName));
         Assert.Equal(name, loaded.Name);
         Assert.Single(loaded.Interactions);
     }
