@@ -154,4 +154,77 @@ public class RecordingHandlerRecordTests
 
         Assert.False(store.Contains(OnceCassette));
     }
+
+    [Fact]
+    public async Task RecordAsync_ResponseReadThrows_DisposesResponse()
+    {
+        var content = new ThrowingContent();
+        var store = new InMemoryCassetteStore();
+        var inner = new CountingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = content });
+        using var handler = new RecordingHandler(OnceCassette, new RecorderOptions { Mode = RecordMode.Once }, store)
+        {
+            InnerHandler = inner,
+        };
+        using var client = new HttpClient(handler);
+
+        var exception = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetAsync(UserUri));
+
+        Assert.IsType<IOException>(exception.InnerException);
+        Assert.True(content.IsDisposed);
+    }
+
+    [Fact]
+    public async Task RecordAsync_TokenCancelledAfterInnerReturns_StillRecords()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var store = new InMemoryCassetteStore();
+        var inner = new CancellingHandler(cancellation);
+        using var handler = new RecordingHandler(OnceCassette, new RecorderOptions { Mode = RecordMode.Once }, store)
+        {
+            InnerHandler = inner,
+        };
+        using var invoker = new HttpMessageInvoker(handler);
+
+        using var response = await invoker.SendAsync(new HttpRequestMessage(HttpMethod.Get, UserUri), cancellation.Token);
+        await handler.FlushAsync();
+
+        Assert.Single(store.Get(OnceCassette));
+    }
+
+    private sealed class ThrowingContent : HttpContent
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            Task.FromException(new IOException("Connection reset while reading the body."));
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+
+    private sealed class CancellingHandler : HttpMessageHandler
+    {
+        private readonly CancellationTokenSource _cancellation;
+
+        public CancellingHandler(CancellationTokenSource cancellation)
+        {
+            _cancellation = cancellation;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            _cancellation.Cancel();
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(UserBody) });
+        }
+    }
 }

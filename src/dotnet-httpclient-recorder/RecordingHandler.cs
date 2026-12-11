@@ -192,18 +192,27 @@ public sealed class RecordingHandler : DelegatingHandler
     {
         // The network call runs outside the gate so concurrent sends are not serialized on I/O.
         var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
-        var recorded = await HttpMessageSnapshot
-            .FromResponseAsync(response, _options, cancellationToken)
-            .ConfigureAwait(false);
-
-        await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            cassette.Add(new RecordedInteraction(snapshot, recorded, DateTimeOffset.UtcNow));
+            var recorded = await HttpMessageSnapshot
+                .FromResponseAsync(response, _options, cancellationToken)
+                .ConfigureAwait(false);
+
+            // Not cancelable: the lock covers only List.Add, and a received response must always be recorded.
+            await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+            try
+            {
+                cassette.Add(new RecordedInteraction(snapshot, recorded, DateTimeOffset.UtcNow));
+            }
+            finally
+            {
+                _gate.Release();
+            }
         }
-        finally
+        catch
         {
-            _gate.Release();
+            response.Dispose();
+            throw;
         }
 
         return response;
