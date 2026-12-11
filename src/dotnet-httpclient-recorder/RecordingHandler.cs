@@ -13,7 +13,7 @@ namespace HttpClientRecorder;
 /// var client = new HttpClient(handler);
 /// </code>
 /// </example>
-public sealed class RecordingHandler : DelegatingHandler
+public sealed class RecordingHandler : DelegatingHandler, IAsyncDisposable
 {
     private readonly string _cassetteName;
     private readonly RecorderOptions _options;
@@ -23,6 +23,7 @@ public sealed class RecordingHandler : DelegatingHandler
     private ICassette? _cassette;
     private bool _recordReset;
     private bool _disposed;
+    private bool _skipDisposeFlush;
 
     /// <summary>
     /// Creates a handler backed by the default file-system cassette store.
@@ -313,15 +314,40 @@ public sealed class RecordingHandler : DelegatingHandler
     }
 
     /// <summary>
-    /// Releases the handler. When disposing, flushes unsaved interactions by blocking on
-    /// <see cref="FlushAsync(CancellationToken)"/>, then disposes the internal gate and the inner handler.
+    /// Flushes unsaved interactions to the store, then releases the handler and the inner handler.
     /// </summary>
     /// <remarks>
-    /// Blocking on the async flush in a synchronous dispose can deadlock under some synchronization contexts,
-    /// so prefer calling <c>await FlushAsync()</c> explicitly before disposing.
-    /// Only <see cref="IOException"/> and <see cref="UnauthorizedAccessException"/> raised during this implicit
-    /// flush are swallowed; any recorded interactions that fail to save for those reasons are lost silently.
-    /// Other exceptions propagate. Calling Dispose more than once has no further effect.
+    /// Exceptions from the flush propagate, so save failures are visible to the caller. The handler is released
+    /// even when the flush fails, which discards the unsaved interactions. Calling this again, or calling
+    /// <see cref="IDisposable.Dispose"/> afterwards, has no further effect.
+    /// </remarks>
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed)
+        {
+            return;
+        }
+
+        try
+        {
+            await FlushAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            // The flush has already run (or failed), so Dispose(true) must not flush again.
+            _skipDisposeFlush = true;
+            Dispose(true);
+        }
+    }
+
+    /// <summary>
+    /// Releases the handler. When disposing, flushes unsaved interactions on a thread-pool thread, then disposes
+    /// the internal gate and the inner handler.
+    /// </summary>
+    /// <remarks>
+    /// This is a best-effort flush: any exception from the store is swallowed and the interactions that fail to
+    /// save are lost silently. Use <see cref="DisposeAsync"/> to observe save failures. Calling Dispose more than
+    /// once, or after <see cref="DisposeAsync"/>, has no further effect.
     /// </remarks>
     /// <param name="disposing"><c>true</c> when called from <see cref="IDisposable.Dispose"/>; <c>false</c> from a finalizer.</param>
     protected override void Dispose(bool disposing)
@@ -337,15 +363,16 @@ public sealed class RecordingHandler : DelegatingHandler
             {
                 try
                 {
-                    FlushAsync().GetAwaiter().GetResult();
+                    if (!_skipDisposeFlush)
+                    {
+                        // Task.Run keeps the flush off the caller's synchronization context, so blocking here
+                        // cannot deadlock on a continuation that needs that context.
+                        Task.Run(() => FlushAsync()).GetAwaiter().GetResult();
+                    }
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    // Best-effort flush on dispose: the store is unavailable and the cassette stays unsaved.
-                }
-                catch (UnauthorizedAccessException)
-                {
-                    // Best-effort flush on dispose: the cassette location is not writable.
+                    // Best-effort flush on dispose: the store failed and the cassette stays unsaved.
                 }
                 finally
                 {

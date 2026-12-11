@@ -224,7 +224,13 @@ services.AddHttpClient("github")
     .AddHttpMessageHandler(() => handler);
 ```
 
-`FlushAsync` must be awaited at the end of the test. It writes the cassette only when a miss was recorded, so a test that skips the flush silently saves nothing. With xUnit, await it in `IAsyncLifetime.DisposeAsync`:
+`FlushAsync` must be awaited at the end of the test. It writes the cassette only when a miss was recorded, so a test that skips the flush silently saves nothing. `DisposeAsync` flushes too and reports save failures, so a test that creates its own handler can use `await using`:
+
+```csharp
+await using var handler = new RecordingHandler("GitHub", new RecorderOptions());
+```
+
+With xUnit, dispose the handler in `IAsyncLifetime.DisposeAsync`:
 
 ```csharp
 public sealed class GitHubApiTests : IAsyncLifetime
@@ -233,7 +239,7 @@ public sealed class GitHubApiTests : IAsyncLifetime
 
     public Task InitializeAsync() => Task.CompletedTask;
 
-    public Task DisposeAsync() => _handler.FlushAsync();
+    public Task DisposeAsync() => _handler.DisposeAsync().AsTask();
 }
 ```
 
