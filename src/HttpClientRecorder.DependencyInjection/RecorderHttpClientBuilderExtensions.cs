@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace HttpClientRecorder.DependencyInjection;
 
@@ -8,13 +9,20 @@ namespace HttpClientRecorder.DependencyInjection;
 public static class RecorderHttpClientBuilderExtensions
 {
     /// <summary>
-    /// Adds a <see cref="RecordingHandler"/> to the HTTP client pipeline. The cassette store is resolved from the
-    /// service provider when one is registered (see <see cref="AddHttpRecorderStore{TStore}"/>); otherwise a
-    /// <see cref="FileCassetteStore"/> over <see cref="RecorderOptions.CassetteDirectory"/> is used.
+    /// Adds a recording handler to the HTTP client pipeline. All pipelines that use the same cassette name share one
+    /// <see cref="RecordingHandler"/>, held by <see cref="HttpRecorderRegistry"/>, so the cassette is loaded and saved once.
+    /// The cassette store is resolved from the service provider when one is registered (see
+    /// <see cref="AddHttpRecorderStore{TStore}"/>); otherwise a <see cref="FileCassetteStore"/> over
+    /// <see cref="RecorderOptions.CassetteDirectory"/> is used.
     /// </summary>
+    /// <remarks>
+    /// Save with <see cref="HttpRecorderRegistry.FlushAllAsync"/>, or let disposing the service provider save them.
+    /// The primary handler configured on the named client is bypassed.
+    /// </remarks>
     /// <param name="builder">The HTTP client builder to extend.</param>
     /// <param name="cassetteName">Name of the cassette to record to / replay from.</param>
-    /// <param name="configure">Optional callback that configures the <see cref="RecorderOptions"/> for each handler.</param>
+    /// <param name="configure">Optional callback that configures the <see cref="RecorderOptions"/>. It is applied only by the first
+    /// pipeline for each cassette name; later pipelines with the same name reuse that configuration.</param>
     /// <returns>The same <paramref name="builder"/>, for chaining.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="builder"/> is <c>null</c>.</exception>
     /// <exception cref="ArgumentException"><paramref name="cassetteName"/> is <c>null</c>, empty or whitespace.</exception>
@@ -26,6 +34,8 @@ public static class RecorderHttpClientBuilderExtensions
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentException.ThrowIfNullOrWhiteSpace(cassetteName);
 
+        builder.Services.TryAddSingleton<HttpRecorderRegistry>();
+
         return builder.AddHttpMessageHandler(sp =>
         {
             var options = new RecorderOptions();
@@ -33,7 +43,7 @@ public static class RecorderHttpClientBuilderExtensions
 
             var store = sp.GetService<ICassetteStore>() ?? new FileCassetteStore(options.CassetteDirectory);
 
-            return new RecordingHandler(cassetteName, options, store);
+            return sp.GetRequiredService<HttpRecorderRegistry>().CreatePipelineHandler(cassetteName, options, store);
         });
     }
 

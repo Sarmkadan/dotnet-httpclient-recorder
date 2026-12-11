@@ -243,6 +243,30 @@ public sealed class GitHubApiTests : IAsyncLifetime
 }
 ```
 
+## Dependency injection package
+
+`HttpClientRecorder.DependencyInjection` attaches recording to named `IHttpClientBuilder` registrations. Each cassette name gets one recorder, shared by every client that uses it, so the cassette is loaded and saved once even though `IHttpClientFactory` rebuilds handler chains over time:
+
+```csharp
+using HttpClientRecorder;
+using HttpClientRecorder.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
+
+var services = new ServiceCollection();
+services.AddHttpClient("github")
+    .AddHttpRecorder("GitHubApi_GetsUser", o => o.Mode = RecordMode.Once);
+
+await using var provider = services.BuildServiceProvider();
+var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("github");
+var response = await client.GetAsync("https://api.github.com/users/octocat");
+
+await provider.GetRequiredService<HttpRecorderRegistry>().FlushAllAsync(); // saves cassettes with new recordings
+```
+
+- `FlushAllAsync` saves every cassette with unsaved interactions and throws `AggregateException` if any save fails. Disposing the service provider also saves them.
+- The primary handler configured on the named client (for example with `ConfigurePrimaryHttpMessageHandler`) is bypassed when recording through DI. Requests go to the `HttpClientHandler` that `HttpRecorderRegistry` creates, or to the handler you pass to its constructor.
+- The `configure` callback applies only to the first client that uses a cassette name. Later clients with the same name reuse that recorder.
+
 ## Installation
 
 ```bash
